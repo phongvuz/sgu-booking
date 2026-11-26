@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FaSpinner } from "react-icons/fa";
 import { FiAlertTriangle } from "react-icons/fi";
 import { useRef, useState } from "react";
@@ -29,6 +30,7 @@ export default function LoginForm({ onSuccess, onRegister, variant = "customer" 
 
     submitting.current = true;
     setIsPending(true);
+    let navigationStarted = false;
 
     try {
       const response = await fetch("/api/auth/login", {
@@ -43,11 +45,15 @@ export default function LoginForm({ onSuccess, onRegister, variant = "customer" 
         return;
       }
       onSuccess(data.redirectTo);
+      navigationStarted = true;
     } catch {
       setError("Không thể kết nối máy chủ. Vui lòng thử lại!");
     } finally {
-      submitting.current = false;
-      setIsPending(false);
+      // Keep the form locked until the authenticated destination replaces this page.
+      if (!navigationStarted) {
+        submitting.current = false;
+        setIsPending(false);
+      }
     }
   };
 
@@ -136,6 +142,12 @@ export default function LoginForm({ onSuccess, onRegister, variant = "customer" 
           Đăng ký ngay
         </button>
       </div>}
+      {!isAdmin && <p className="text-center text-sm text-gray-500">
+        Bạn là quản trị viên?{" "}
+        <Link href="/admin/login" className="font-bold text-brand-primary hover:underline">
+          Đăng nhập quản trị
+        </Link>
+      </p>}
     </form>
   );
 }

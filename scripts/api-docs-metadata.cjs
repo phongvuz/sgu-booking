@@ -17,15 +17,18 @@ const bookingExample = { tripId: 1, seats: ["A01"], fullName: "Nguyễn Văn An"
 op("POST", "/api/auth/login", "Đăng nhập khách hàng hoặc quản trị viên", {
   request: "LoginInput", example: { identifier: "an@example.com", password: "example-password", audience: "customer" },
   response: "LoginResult", errors: [400, 401, 403, 500],
-  description: "Email hoặc số điện thoại trong identifier. Trả cookie customer_session HttpOnly; audience giới hạn loại tài khoản được đăng nhập.",
+  description: "Email hoặc số điện thoại trong identifier. Trả cookie HttpOnly riêng: admin_session cho ADMIN, customer_session cho CUSTOMER; audience giới hạn loại tài khoản được đăng nhập. Hai phiên tồn tại độc lập trong cùng trình duyệt. Bản demo thêm tiền tố demo_ vào tên cookie.",
 });
 op("POST", "/api/auth/register", "Đăng ký tài khoản khách hàng", {
   request: "RegisterInput", status: 201, response: "RegistrationResult", errors: [400, 403, 409, 500],
   example: { fullName: "Nguyễn Văn An", email: "an@example.com", phone: "0901234567", password: "example-password", confirmPassword: "example-password", agreeTerms: true },
   description: "Mật khẩu xác nhận phải trùng; tài khoản thành công nhận cookie customer_session. Không gửi mật khẩu thật vào tài liệu.",
 });
-op("POST", "/api/auth/logout", "Đăng xuất và xóa cookie phiên", { response: "Success", errors: [403] });
-op("GET", "/api/auth/session", "Kiểm tra phiên đăng nhập hiện tại", { response: "SessionResult", errors: [500], description: "Không yêu cầu đăng nhập; trả authenticated=false và user=null khi không có phiên hợp lệ." });
+op("POST", "/api/auth/logout", "Đăng xuất và xóa cookie phiên", {
+  response: "Success", errors: [400, 403],
+  queries: [q("audience", "Loại phiên cần đăng xuất, mặc định customer; không xóa phiên của loại tài khoản còn lại.", { enum: ["customer", "admin"], default: "customer" })],
+});
+op("GET", "/api/auth/session", "Kiểm tra phiên đăng nhập hiện tại", { response: "SessionResult", errors: [500], description: "Không yêu cầu đăng nhập; trả authenticated=false và user=null khi không có phiên hợp lệ. Nếu có cả hai phiên, ưu tiên CUSTOMER. Chỉ đọc trạng thái, không đặt hoặc xóa cookie để tránh phản hồi đến muộn xóa phiên mới." });
 op("PATCH", "/api/customer/profile", "Cập nhật hồ sơ hoặc đổi mật khẩu", {
   auth: "customer", request: "CustomerUpdateInput", response: "MessageResult", errors: [400, 401, 403, 409, 500],
   example: { action: "profile", fullName: "Nguyễn Văn An", email: "an@example.com", phone: "0901234567", address: "TP. Hồ Chí Minh" },
@@ -92,12 +95,12 @@ op("PATCH", "/api/admin/orders/{id}", "Đổi trạng thái vé", { auth: "admin
 op("DELETE", "/api/admin/orders/{id}", "Hủy vé và giữ lịch sử", { auth: "admin", response: "SuccessMessage", errors: [400, 404, 409, 500], description: "Không xóa lịch sử; chuyển vé về CANCELLED và hoàn ghế theo quy tắc nghiệp vụ." });
 
 for (const [resource, label, request, filters, sorts] of [
-  ["buses", "xe", "BusInput", ["type", "status"], ["plate", "seats", "createdAt", "id"]],
+  ["buses", "xe", "BusInput", ["type", "status"], ["plate", "capacity", "createdAt", "id"]],
   ["employees", "nhân viên", "EmployeeInput", ["role", "department", "status"], ["name", "createdAt", "id"]],
   ["users", "tài khoản", "UserInput", ["role"], ["createdAt", "fullName", "id"]],
 ]) {
   const base = `/api/${resource}`;
-  op("GET", base, `Tìm và phân trang ${label}`, { auth: "admin", queries: list(filters, sorts), response: "AdminListResult", errors: [500] });
+  op("GET", base, `Tìm và phân trang ${label}`, { auth: "admin", queries: [...list(filters, sorts), ...(resource === "buses" ? [q("selectable", "true: trả toàn bộ xe đang hoạt động để chọn khi tạo/sửa chuyến; không phân trang.", { enum: ["true", "false"] })] : [])], response: resource === "buses" ? "DataResult" : "AdminListResult", errors: [500] });
   op("POST", base, `Tạo ${label}`, { auth: "admin", request, response: "DataResult", status: 201, errors: [400, 409, 500], ...(resource === "users" ? { description: "Ngoài schema Zod chung, service bắt buộc password cho tài khoản mới và từ chối role=CUSTOMER; tài khoản CUSTOMER phải tạo qua /api/auth/register." } : {}) });
   op("GET", `${base}/{id}`, `Xem chi tiết ${label}`, { auth: "admin", response: "DataResult", errors: [404, 500] });
   op("PUT", `${base}/{id}`, `Cập nhật ${label}`, { auth: "admin", request, response: "DataResult", errors: [400, 404, 409, 500] });
